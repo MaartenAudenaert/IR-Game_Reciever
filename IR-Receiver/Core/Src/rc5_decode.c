@@ -12,8 +12,8 @@
   */
 
 /* Includes ------------------------------------------------------------------*/
+#include "main.h"
 #include "rc5_decode.h"
-#include "stm32l4xx_hal.h"
 #include <stdio.h>
 
 /* Private defines -----------------------------------------------------------*/

@@ -409,6 +409,11 @@
               <FileType>1</FileType>
               <FilePath>../Core/Src/stm32l4xx_hal_msp.c</FilePath>
             </File>
+            <File>
+              <FileName>rc5_decode.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Core\Src\rc5_decode.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

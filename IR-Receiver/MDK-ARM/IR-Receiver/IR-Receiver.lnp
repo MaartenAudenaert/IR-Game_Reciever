@@ -3,6 +3,7 @@
 "ir-receiver\main.o"
 "ir-receiver\stm32l4xx_it.o"
 "ir-receiver\stm32l4xx_hal_msp.o"
+"ir-receiver\rc5_decode.o"
 "ir-receiver\stm32l4xx_hal_tim.o"
 "ir-receiver\stm32l4xx_hal_tim_ex.o"
 "ir-receiver\stm32l4xx_hal.o"
