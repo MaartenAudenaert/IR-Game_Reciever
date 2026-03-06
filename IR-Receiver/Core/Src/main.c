@@ -107,6 +107,11 @@ int main(void)
   MX_TIM2_Init();
   /* USER CODE BEGIN 2 */
   
+  /* Test UART direct without printf */
+  char test_msg[] = ">>> UART WORKING <<<\r\n";
+  HAL_UART_Transmit(&huart2, (uint8_t*)test_msg, sizeof(test_msg)-1, 1000);
+  HAL_Delay(100);
+  
   /* Disable UART buffering for immediate printf output */
   setvbuf(stdout, NULL, _IONBF, 0);
   
@@ -234,7 +239,7 @@ static void MX_TIM2_Init(void)
   htim2.Instance = TIM2;
   htim2.Init.Prescaler = 31;
   htim2.Init.CounterMode = TIM_COUNTERMODE_UP;
-  htim2.Init.Period = 4294967295;
+  htim2.Init.Period = 65535;
   htim2.Init.ClockDivision = TIM_CLOCKDIVISION_DIV1;
   htim2.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_DISABLE;
   if (HAL_TIM_Base_Init(&htim2) != HAL_OK)

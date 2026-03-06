@@ -1,9 +1,9 @@
 --cpu=Cortex-M4.fp.sp --branchpatch=sdcomp-29491-629360
 "ir-receiver\startup_stm32l432xx.o"
+"ir-receiver\rc5_decode.o"
 "ir-receiver\main.o"
 "ir-receiver\stm32l4xx_it.o"
 "ir-receiver\stm32l4xx_hal_msp.o"
-"ir-receiver\rc5_decode.o"
 "ir-receiver\stm32l4xx_hal_tim.o"
 "ir-receiver\stm32l4xx_hal_tim_ex.o"
 "ir-receiver\stm32l4xx_hal.o"
