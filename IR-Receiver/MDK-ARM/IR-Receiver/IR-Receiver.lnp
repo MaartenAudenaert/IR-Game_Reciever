@@ -24,7 +24,7 @@
 "ir-receiver\stm32l4xx_hal_uart.o"
 "ir-receiver\stm32l4xx_hal_uart_ex.o"
 "ir-receiver\system_stm32l4xx.o"
---strict --scatter "IR-Receiver\IR-Receiver.sct"
+--library_type=microlib --strict --scatter "IR-Receiver\IR-Receiver.sct"
 --summary_stderr --info summarysizes --map --load_addr_map_info --xref --callgraph --symbols
 --info sizes --info totals --info unused --info veneers
 --list "IR-Receiver.map" -o IR-Receiver\IR-Receiver.axf

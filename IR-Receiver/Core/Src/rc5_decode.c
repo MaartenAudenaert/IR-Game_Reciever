@@ -15,19 +15,21 @@
 #include "main.h"
 #include "rc5_decode.h"
 #include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
 
 /* Private defines -----------------------------------------------------------*/
 #define RC5_1T_TIME                 889  /* 889 us (half bit period) */
 #define RC5_2T_TIME                 1778 /* 1778 us (full bit period) */
-#define RC5_TIMER_TOLERANCE         200  /* Tolerance in us */
 #define RC5_TIMEOUT_US              3700 /* 3.7 ms - reset if no edge detected */
 
-#define RC5_HALF_BIT_MIN            (RC5_1T_TIME - RC5_TIMER_TOLERANCE)
-#define RC5_HALF_BIT_MAX            (RC5_1T_TIME + RC5_TIMER_TOLERANCE)
-#define RC5_FULL_BIT_MIN            (RC5_2T_TIME - RC5_TIMER_TOLERANCE)
-#define RC5_FULL_BIT_MAX            (RC5_2T_TIME + RC5_TIMER_TOLERANCE)
+#define RC5_HALF_BIT_MIN            640
+#define RC5_HALF_BIT_MAX            1140
+#define RC5_FULL_BIT_MIN            1340
+#define RC5_FULL_BIT_MAX            2220
 
 #define RC5_FRAME_BIT_COUNT         14   /* Total bits in RC5 frame */
+#define RC5_VERBOSE_LOG             1
 
 /* Private types -------------------------------------------------------------*/
 typedef enum {
@@ -48,14 +50,33 @@ static __IO RC5_StateTypeDef RC5_State = RC5_STATE_IDLE;
 
 /* Global variables (used by application) ------------------------------------*/
 __IO uint8_t RC5_FrameReceived = 0;            /* Flag: frame ready */
+__IO uint32_t RC5_DebugCh1Edges = 0;
+__IO uint32_t RC5_DebugCh2Edges = 0;
+__IO uint32_t RC5_DebugOverflows = 0;
 
 /* External variables --------------------------------------------------------*/
 extern TIM_HandleTypeDef htim2;
+extern UART_HandleTypeDef huart2;
 
 /* Private function prototypes -----------------------------------------------*/
 static void RC5_ResetPacket(void);
 static void RC5_ProcessBit(uint8_t BitValue);
 static void RC5_ManchesterDecode(uint32_t TotalTime, uint32_t LowTime);
+static void RC5_Log(const char *fmt, ...);
+
+static void RC5_Log(const char *fmt, ...)
+{
+#if (RC5_VERBOSE_LOG == 1)
+  char msg[128];
+  va_list args;
+  va_start(args, fmt);
+  (void)vsnprintf(msg, sizeof(msg), fmt, args);
+  va_end(args);
+  HAL_UART_Transmit(&huart2, (uint8_t *)msg, (uint16_t)strlen(msg), 10);
+#else
+  (void)fmt;
+#endif
+}
 
 /* Public functions ----------------------------------------------------------*/
 
@@ -68,6 +89,14 @@ void RC5_Decode_Init(void)
 {
   /* Reset decoder state */
   RC5_ResetPacket();
+  RC5_DebugCh1Edges = 0;
+  RC5_DebugCh2Edges = 0;
+  RC5_DebugOverflows = 0;
+  RC5_TotalPulseLength = 0;
+  RC5_LowPulseLength = 0;
+
+  __HAL_TIM_SET_COUNTER(&htim2, 0);
+  __HAL_TIM_CLEAR_FLAG(&htim2, TIM_FLAG_UPDATE);
   
   /* Start TIM2 in Input Capture mode on Channel 1 and 2 */
   if (HAL_TIM_IC_Start_IT(&htim2, TIM_CHANNEL_1) != HAL_OK)
@@ -78,8 +107,14 @@ void RC5_Decode_Init(void)
   {
     Error_Handler();
   }
+
+  /* Start base update interrupt for timeout handling */
+  if (HAL_TIM_Base_Start_IT(&htim2) != HAL_OK)
+  {
+    Error_Handler();
+  }
   
-  printf("[RC5] Decoder initialized and ready\r\n");
+  RC5_Log("[RC5] Decoder initialized and ready\r\n");
 }
 
 /**
@@ -123,10 +158,16 @@ void RC5_Decode(RC5_Frame_t* pFrame)
   */
 static void RC5_ResetPacket(void)
 {
+  uint8_t prevBitCount = RC5_BitCount;
   RC5_State = RC5_STATE_IDLE;
   RC5_FrameData = 0;
   RC5_BitCount = 0;
   RC5_FrameReceived = 0;
+
+  if (prevBitCount > 0U)
+  {
+    RC5_Log("[RC5] packet reset (timeout/noise), bits=%u\r\n", prevBitCount);
+  }
 }
 
 /**
@@ -141,6 +182,14 @@ static void RC5_ProcessBit(uint8_t BitValue)
     /* Shift frame data left and add new bit */
     RC5_FrameData = (RC5_FrameData << 1) | (BitValue & 0x01);
     RC5_BitCount++;
+
+    if ((RC5_BitCount == 1U) || (RC5_BitCount == 7U) || (RC5_BitCount == 14U))
+    {
+      RC5_Log("[RC5] bit %u = %u, raw=0x%04X\r\n",
+              RC5_BitCount,
+              BitValue,
+              RC5_FrameData);
+    }
     
     /* Check if complete frame received */
     if (RC5_BitCount >= RC5_FRAME_BIT_COUNT)
@@ -150,6 +199,7 @@ static void RC5_ProcessBit(uint8_t BitValue)
       {
         RC5_FrameReceived = 1;
         RC5_State = RC5_STATE_IDLE;
+        RC5_Log("[RC5] frame complete raw=0x%04X\r\n", RC5_FrameData);
       }
       else
       {
@@ -206,10 +256,16 @@ static void RC5_ManchesterDecode(uint32_t TotalTime, uint32_t LowTime)
       /* First edge detected - start of frame */
       if (is_half_bit)
       {
+        RC5_Log("[RC5] burst detected (1T): total=%lu low=%lu\r\n",
+                (unsigned long)TotalTime,
+                (unsigned long)LowTime);
         RC5_State = (bit_value == 1) ? RC5_STATE_MID1 : RC5_STATE_MID0;
       }
       else if (is_full_bit)
       {
+        RC5_Log("[RC5] burst detected (2T): total=%lu low=%lu\r\n",
+                (unsigned long)TotalTime,
+                (unsigned long)LowTime);
         /* First bit is a full period */
         RC5_ProcessBit(bit_value);
         RC5_State = (bit_value == 1) ? RC5_STATE_START1 : RC5_STATE_START0;
@@ -297,19 +353,29 @@ void HAL_TIM_IC_CaptureCallback(TIM_HandleTypeDef *htim)
   {
     if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_1)
     {
-      /* Channel 1: Falling edge - captures period (total pulse length) */
+      RC5_DebugCh1Edges++;
+      /* Channel 1: Falling edge - captures total pulse length */
       RC5_TotalPulseLength = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_1);
-    }
-    else if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_2)
-    {
-      /* Channel 2: Rising edge - captures low pulse duration */
+
+      /* Channel 2 capture belongs to same PWM input pair */
       RC5_LowPulseLength = HAL_TIM_ReadCapturedValue(htim, TIM_CHANNEL_2);
-      
-      /* Process the captured data */
-      if (RC5_TotalPulseLength > 0 && RC5_LowPulseLength > 0)
+
+      if ((RC5_TotalPulseLength > 0U) && (RC5_LowPulseLength > 0U))
       {
         RC5_ManchesterDecode(RC5_TotalPulseLength, RC5_LowPulseLength);
       }
+
+      if ((RC5_DebugCh1Edges % 64U) == 0U)
+      {
+        RC5_Log("[RC5] edge stats CH1=%lu CH2=%lu OVF=%lu\r\n",
+                (unsigned long)RC5_DebugCh1Edges,
+                (unsigned long)RC5_DebugCh2Edges,
+                (unsigned long)RC5_DebugOverflows);
+      }
+    }
+    else if (htim->Channel == HAL_TIM_ACTIVE_CHANNEL_2)
+    {
+      RC5_DebugCh2Edges++;
     }
   }
 }
@@ -323,6 +389,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 {
   if (htim->Instance == TIM2)
   {
+    RC5_DebugOverflows++;
     /* Timeout: no edge detected for too long - reset packet */
     if (RC5_State != RC5_STATE_IDLE)
     {

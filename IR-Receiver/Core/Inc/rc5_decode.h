@@ -41,6 +41,9 @@ typedef struct
 /* Exported macro ------------------------------------------------------------*/
 /* Exported variables --------------------------------------------------------*/
 extern __IO uint8_t RC5_FrameReceived;  /* Flag: 1 when frame is ready */
+extern __IO uint32_t RC5_DebugCh1Edges; /* Debug: number of CH1 captures */
+extern __IO uint32_t RC5_DebugCh2Edges; /* Debug: number of CH2 captures */
+extern __IO uint32_t RC5_DebugOverflows;/* Debug: number of TIM2 overflows */
 
 /* Exported functions ------------------------------------------------------- */
 void RC5_Decode_Init(void);
