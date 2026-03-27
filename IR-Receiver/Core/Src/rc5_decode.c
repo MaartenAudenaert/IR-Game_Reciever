@@ -29,7 +29,7 @@
 #define RC5_FULL_BIT_MAX            2220
 
 #define RC5_FRAME_BIT_COUNT         14   /* Total bits in RC5 frame */
-#define RC5_VERBOSE_LOG             1
+#define RC5_VERBOSE_LOG             0
 
 /* Private types -------------------------------------------------------------*/
 typedef enum {
@@ -60,6 +60,7 @@ extern UART_HandleTypeDef huart2;
 
 /* Private function prototypes -----------------------------------------------*/
 static void RC5_ResetPacket(void);
+static void RC5_ResetPacketWithReason(const char *reason);
 static void RC5_ProcessBit(uint8_t BitValue);
 static void RC5_ManchesterDecode(uint32_t TotalTime, uint32_t LowTime);
 static void RC5_Log(const char *fmt, ...);
@@ -67,6 +68,10 @@ static void RC5_Log(const char *fmt, ...);
 static void RC5_Log(const char *fmt, ...)
 {
 #if (RC5_VERBOSE_LOG == 1)
+  if (__get_IPSR() != 0U)
+  {
+    return; /* Avoid blocking UART in ISR context */
+  }
   char msg[128];
   va_list args;
   va_start(args, fmt);
@@ -156,7 +161,7 @@ void RC5_Decode(RC5_Frame_t* pFrame)
   * @param  None
   * @retval None
   */
-static void RC5_ResetPacket(void)
+static void RC5_ResetPacketWithReason(const char *reason)
 {
   uint8_t prevBitCount = RC5_BitCount;
   RC5_State = RC5_STATE_IDLE;
@@ -166,8 +171,20 @@ static void RC5_ResetPacket(void)
 
   if (prevBitCount > 0U)
   {
-    RC5_Log("[RC5] packet reset (timeout/noise), bits=%u\r\n", prevBitCount);
+    if (reason != NULL)
+    {
+      RC5_Log("[RC5] packet reset (%s), bits=%u\r\n", reason, prevBitCount);
+    }
+    else
+    {
+      RC5_Log("[RC5] packet reset, bits=%u\r\n", prevBitCount);
+    }
   }
+}
+
+static void RC5_ResetPacket(void)
+{
+  RC5_ResetPacketWithReason("timeout/noise");
 }
 
 /**
@@ -204,7 +221,7 @@ static void RC5_ProcessBit(uint8_t BitValue)
       else
       {
         /* Invalid start bit - reset */
-        RC5_ResetPacket();
+        RC5_ResetPacketWithReason("startbit");
       }
     }
   }
@@ -225,7 +242,7 @@ static void RC5_ManchesterDecode(uint32_t TotalTime, uint32_t LowTime)
   if (!is_half_bit && !is_full_bit)
   {
     /* Timing error - reset */
-    RC5_ResetPacket();
+    RC5_ResetPacketWithReason("timing");
     return;
   }
   
@@ -278,9 +295,14 @@ static void RC5_ManchesterDecode(uint32_t TotalTime, uint32_t LowTime)
         RC5_ProcessBit(1);
         RC5_State = (bit_value == 1) ? RC5_STATE_MID1 : RC5_STATE_MID0;
       }
+      else if (is_full_bit)
+      {
+        RC5_ProcessBit(bit_value);
+        RC5_State = (bit_value == 1) ? RC5_STATE_START1 : RC5_STATE_START0;
+      }
       else
       {
-        RC5_ResetPacket(); /* Timing error */
+        RC5_ResetPacketWithReason("timing"); /* Timing error */
       }
       break;
       
@@ -290,9 +312,14 @@ static void RC5_ManchesterDecode(uint32_t TotalTime, uint32_t LowTime)
         RC5_ProcessBit(0);
         RC5_State = (bit_value == 1) ? RC5_STATE_MID1 : RC5_STATE_MID0;
       }
+      else if (is_full_bit)
+      {
+        RC5_ProcessBit(bit_value);
+        RC5_State = (bit_value == 1) ? RC5_STATE_START1 : RC5_STATE_START0;
+      }
       else
       {
-        RC5_ResetPacket(); /* Timing error */
+        RC5_ResetPacketWithReason("timing"); /* Timing error */
       }
       break;
       
@@ -305,7 +332,7 @@ static void RC5_ManchesterDecode(uint32_t TotalTime, uint32_t LowTime)
         }
         else
         {
-          RC5_ResetPacket(); /* Error: two consecutive '1' half-bits */
+          RC5_ResetPacketWithReason("state"); /* Error: two consecutive '1' half-bits */
         }
       }
       else if (is_full_bit)
@@ -324,7 +351,7 @@ static void RC5_ManchesterDecode(uint32_t TotalTime, uint32_t LowTime)
         }
         else
         {
-          RC5_ResetPacket(); /* Error: two consecutive '0' half-bits */
+          RC5_ResetPacketWithReason("state"); /* Error: two consecutive '0' half-bits */
         }
       }
       else if (is_full_bit)
@@ -335,7 +362,7 @@ static void RC5_ManchesterDecode(uint32_t TotalTime, uint32_t LowTime)
       break;
       
     default:
-      RC5_ResetPacket();
+      RC5_ResetPacketWithReason("state");
       break;
   }
 }
@@ -393,7 +420,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
     /* Timeout: no edge detected for too long - reset packet */
     if (RC5_State != RC5_STATE_IDLE)
     {
-      RC5_ResetPacket();
+      RC5_ResetPacketWithReason("timeout");
     }
   }
 }
